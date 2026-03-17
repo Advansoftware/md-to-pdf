@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import puppeteer from 'puppeteer-core';
 
-const CHROME_PATH = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+const IS_VERCEL = !!process.env.VERCEL;
+const LOCAL_CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 
 export const maxDuration = 60;
 
@@ -156,7 +157,6 @@ function resolveImageSrc(src, sourceUrl) {
 
 // Gera HTML completo para o Puppeteer renderizar
 async function buildHTML(markdown, sourceUrl) {
-  // Import dinâmico (ESM) dos módulos de markdown
   const { unified } = await import('unified');
   const { default: remarkParse } = await import('remark-parse');
   const { default: remarkGfm } = await import('remark-gfm');
@@ -176,25 +176,45 @@ async function buildHTML(markdown, sourceUrl) {
 
   let html = String(file);
 
-  // Resolver imagens relativas
   if (sourceUrl) {
     html = html.replace(
       /src="(?!http:\/\/|https:\/\/|data:)([^"]+)"/g,
-      (_, src) => `src="${resolveImageSrc(src, sourceUrl)}"`
+      (_, s) => 'src="' + resolveImageSrc(s, sourceUrl) + '"'
     );
   }
 
-  return `<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>${GITHUB_CSS}</style>
-</head>
-<body>
-  ${html}
-</body>
-</html>`;
+  return '<!DOCTYPE html>' +
+    '<html lang="pt-BR"><head>' +
+    '<meta charset="UTF-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<style>' + GITHUB_CSS + '</style>' +
+    '</head><body>' +
+    html +
+    '</body></html>';
+}
+
+async function getBrowser() {
+  if (IS_VERCEL) {
+    const chromium = (await import('@sparticuz/chromium')).default;
+    return puppeteer.launch({
+      args: chromium.args,
+      defaultViewport: chromium.defaultViewport,
+      executablePath: await chromium.executablePath(),
+      headless: chromium.headless,
+    });
+  }
+
+  return puppeteer.launch({
+    executablePath: LOCAL_CHROME,
+    headless: true,
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--font-render-hinting=none',
+    ],
+  });
 }
 
 export async function POST(request) {
@@ -214,17 +234,7 @@ export async function POST(request) {
   try {
     const htmlContent = await buildHTML(markdown, sourceUrl);
 
-    browser = await puppeteer.launch({
-      executablePath: CHROME_PATH,
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--font-render-hinting=none',
-      ],
-    });
+    browser = await getBrowser();
 
     const page = await browser.newPage();
 
