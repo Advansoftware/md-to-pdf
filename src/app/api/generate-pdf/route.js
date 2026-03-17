@@ -193,13 +193,18 @@ async function buildHTML(markdown, sourceUrl) {
     '</body></html>';
 }
 
+// URL remota do Chromium compatível com @sparticuz/chromium-min v131
+const CHROMIUM_PACK_URL =
+  'https://github.com/nichochar/chromium-brotli/releases/download/v131.0.1/chromium-v131.0.1-pack.tar';
+
 async function getBrowser() {
   if (IS_VERCEL) {
-    const chromium = (await import('@sparticuz/chromium')).default;
+    const chromium = (await import('@sparticuz/chromium-min')).default;
+    const executablePath = await chromium.executablePath(CHROMIUM_PACK_URL);
     return puppeteer.launch({
       args: chromium.args,
-      defaultViewport: chromium.defaultViewport,
-      executablePath: await chromium.executablePath(),
+      defaultViewport: { width: 1200, height: 900 },
+      executablePath,
       headless: chromium.headless,
     });
   }
